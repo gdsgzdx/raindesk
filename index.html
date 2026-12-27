@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RainDesk — Offline Ambient Mixer &amp; Focus Timer</title>
+<style>
+  :root { --bg:#0d1117; --panel:#151b23; --panel-2:#1c2430; --border:#283241; --text:#e6edf3; --muted:#8b9bb0; --accent:#58a6ff; --warm:#f0a85b; --good:#3fb984; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:radial-gradient(circle at top,#162030 0%,var(--bg) 58%); color:var(--text); min-height:100vh; display:flex; justify-content:center; padding:24px 16px 40px; }
+  .app { width:100%; max-width:920px; display:flex; flex-direction:column; gap:18px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; background:var(--panel); border:1px solid var(--border); border-radius:16px; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { width:38px; height:38px; border-radius:10px; background:linear-gradient(135deg,#2b6cb0,#58a6ff); display:grid; place-items:center; font-weight:800; font-size:18px; color:#09111a; }
+  .brand h1 { font-size:19px; letter-spacing:.2px; }
+  .brand p { font-size:12px; color:var(--muted); margin-top:2px; }
+  .controls, .presets, .timer-actions, .modes { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .timer-actions, .modes { justify-content:center; }
+  .modes { margin-top:8px; }
+  button { border:1px solid var(--border); background:var(--panel-2); color:var(--text); padding:8px 14px; border-radius:10px; cursor:pointer; font-size:13px; font-weight:600; transition:transform .08s,border-color .15s,background .15s; }
+  button:hover { border-color:var(--accent); }
+  button:active { transform:scale(.98); }
+  button.primary { background:var(--accent); color:#08121d; border-color:var(--accent); }
+  button.primary.playing { background:var(--good); border-color:var(--good); }
+  button.pill.active { background:rgba(88,166,255,.16); border-color:var(--accent); color:#a5d2ff; }
+  .master-wrap { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns:1.5fr 1fr; gap:18px; }
+  @media (max-width:760px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:18px 20px; display:flex; flex-direction:column; gap:14px; }
+  .card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .card-title { font-size:13px; text-transform:uppercase; letter-spacing:.9px; color:var(--muted); font-weight:700; }
+  canvas { width:100%; height:78px; border-radius:12px; background:#0b1017; border:1px solid #1f2836; display:block; }
+  .tracks { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:520px) { .tracks { grid-template-columns:1fr; } }
+  .track { background:var(--panel-2); border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+  .track-top { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; }
+  .track-val { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .track-desc { font-size:11px; color:var(--muted); }
+  input[type="range"] { width:100%; accent-color:var(--accent); cursor:pointer; }
+  .timer-box { text-align:center; padding:10px 0 6px; }
+  .phase-badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; background:rgba(240,168,91,.14); color:var(--warm); border:1px solid rgba(240,168,91,.35); }
+  .phase-badge.break { background:rgba(63,185,132,.14); color:var(--good); border-color:rgba(63,185,132,.35); }
+  .clock { font-size:54px; font-weight:800; letter-spacing:2px; margin:12px 0 6px; font-variant-numeric:tabular-nums; }
+  .progress { height:6px; background:#0b1017; border-radius:999px; overflow:hidden; margin:10px 0 14px; }
+  .progress > div { height:100%; width:0%; background:linear-gradient(90deg,var(--accent),var(--warm)); transition:width .35s linear; }
+  .note { font-size:12px; color:var(--muted); line-height:1.55; border-top:1px solid var(--border); padding-top:12px; }
+  .footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); padding:0 4px; }
+  kbd { background:var(--panel-2); border:1px solid var(--border); border-radius:5px; padding:1px 6px; font-size:11px; color:var(--text); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">R</div>
+      <div><h1>RainDesk</h1><p>100% Offline Web Audio Ambient Mixer &amp; Focus Timer</p></div>
+    </div>
+    <div class="controls">
+      <button id="playBtn" class="primary">Start Soundscape</button>
+      <button id="muteBtn">Mute</button>
+      <div class="master-wrap">
+        <span>Master</span>
+        <input id="masterVol" type="range" min="0" max="100" value="75" style="width:92px">
+        <span id="masterVal">75%</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="card-head"><span class="card-title">Soundscape Mixer</span><div class="presets" id="presetBar"></div></div>
+      <canvas id="viz" width="600" height="120"></canvas>
+      <div class="tracks" id="trackGrid"></div>
+    </section>
+
+    <aside class="card">
+      <div class="card-head"><span class="card-title">Focus Pomodoro</span><span id="sessionCount" style="font-size:12px;color:var(--muted)">0 done</span></div>
+      <div class="timer-box">
+        <span id="phaseBadge" class="phase-badge">Focus Session</span>
+        <div id="clock" class="clock">25:00</div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <div class="timer-actions">
+          <button id="timerToggle" class="primary">Start Focus</button>
+          <button id="timerReset">Reset</button>
+          <button id="chimeTest">Test Bell</button>
+        </div>
+        <div class="modes" id="modeBar"></div>
+      </div>
+      <div class="note">Pure procedural Web Audio synthesis — zero MP3 files, zero network calls. Mixes auto-save locally in your browser.</div>
+    </aside>
+  </div>
+
+  <div class="footer">
+    <span>Shortcuts: <kbd>Space</kbd> Play/Pause · <kbd>M</kbd> Mute · <kbd>T</kbd> Timer</span>
+    <span id="statusText">Idle · Click Start Soundscape or a preset</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const TRACKS = [
+    { id: 'rain', name: 'Soft Rain', desc: 'Filtered rainfall wash', color: '#58a6ff', def: 72 },
+    { id: 'fire', name: 'Warm Fireplace', desc: 'Low hearth + wood crackles', color: '#f0a85b', def: 45 },
+    { id: 'ocean', name: 'Ocean Waves', desc: 'Slow LFO surf swells', color: '#4fd1c5', def: 0 },
+    { id: 'wind', name: 'Night Wind', desc: 'Sweeping resonant breeze', color: '#a3b8ff', def: 28 },
+    { id: 'cafe', name: 'Cafe Hum', desc: 'Warm low-mid room murmur', color: '#d299ff', def: 18 },
+    { id: 'drone', name: 'Focus Drone', desc: 'Gentle 110Hz harmonic hum', color: '#3fb984', def: 22 }
+  ];
+  const PRESETS = {
+    'Rainy Study': { rain: 72, fire: 45, ocean: 0, wind: 28, cafe: 18, drone: 22 },
+    'Cozy Cabin': { rain: 30, fire: 82, ocean: 0, wind: 42, cafe: 0, drone: 12 },
+    'Ocean Drift': { rain: 15, fire: 0, ocean: 84, wind: 36, cafe: 0, drone: 18 },
+    'Deep Work': { rain: 48, fire: 12, ocean: 0, wind: 10, cafe: 24, drone: 55 }
+  };
+  const MODES = [
+    { label: '25 / 5', focus: 1500, rest: 300 },
+    { label: '50 / 10', focus: 3000, rest: 600 },
+    { label: '15 / 3', focus: 900, rest: 180 }
+  ];
+
+  const STORE_KEY = 'raindesk_state_v1';
+  const $ = id => document.getElementById(id);
+  let state = loadState(), ctx = null, masterGain = null, analyser = null;
+  let playing = false, muted = false, trackNodes = {}, activePreset = 'Rainy Study';
+
+  function loadState() {
+    const base = { master: 75, levels: Object.fromEntries(TRACKS.map(t => [t.id, t.def])) };
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (s && s.levels) return { master: Number(s.master ?? 75), levels: { ...base.levels, ...s.levels } };
+    } catch (_) {}
+    return base;
+  }
+  const saveState = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (_) {} };
+
+  function makeNoise(ac, kind) {
+    const buf = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), out = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, last = 0;
+    for (let i = 0; i < out.length; i++) {
+      const w = Math.random() * 2 - 1;
+      if (kind === 'pink') {
+        b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.950 * b2 + w * 0.048;
+        out[i] = (b0 + b1 + b2 + w * 0.08) * 1.6;
+      } else if (kind === 'brown') {
+        last = (last + 0.02 * w) / 1.02; out[i] = last * 3.2;
+      } else { out[i] = w * 0.45; }
+    }
+    return buf;
+  }
+
+  function loopSrc(ac, buf) { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; }
+
+  function initAudio() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = ctx.createGain();
+    analyser = ctx.createAnalyser(); analyser.fftSize = 64;
+    masterGain.connect(analyser); analyser.connect(ctx.destination);
+    const white = makeNoise(ctx, 'white'), pink = makeNoise(ctx, 'pink'), brown = makeNoise(ctx, 'brown');
+
+    const ch = (id, fn) => { const g = ctx.createGain(); g.gain.value = 0; fn(g); g.connect(masterGain); trackNodes[id] = g; };
+    ch('rain', g => {
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200;
+      loopSrc(ctx, pink).connect(hp).connect(lp).connect(g);
+    });
+    ch('fire', g => {
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
+      loopSrc(ctx, brown).connect(lp).connect(g);
+    });
+    ch('ocean', g => {
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 650;
+      const sw = ctx.createGain(); sw.gain.value = 0.55;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.11;
+      const lg = ctx.createGain(); lg.gain.value = 0.42;
+      lfo.connect(lg).connect(sw.gain); lfo.start();
+      loopSrc(ctx, brown).connect(lp).connect(sw).connect(g);
+    });
+    ch('wind', g => {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 420; bp.Q.value = 3.2;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.08;
+      const lg = ctx.createGain(); lg.gain.value = 210;
+      lfo.connect(lg).connect(bp.frequency); lfo.start();
+      loopSrc(ctx, pink).connect(bp).connect(g);
+    });
+    ch('cafe', g => {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 620; bp.Q.value = 0.9;
+      loopSrc(ctx, pink).connect(bp).connect(g);
+    });
+    ch('drone', g => {
+      [110, 164.81, 220].forEach((f, i) => {
+        const o = ctx.createOscillator(), og = ctx.createGain();
+        o.type = i ? 'triangle' : 'sine'; o.frequency.value = f; og.gain.value = i ? 0.045 : 0.14;
+        o.connect(og).connect(g); o.start();
+      });
+    });
+
+    setInterval(() => {
+      if (!playing || muted || !ctx || state.levels.fire < 5 || Math.random() > 0.45) return;
+      const s = ctx.createBufferSource(); s.buffer = white;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800 + Math.random() * 2600; bp.Q.value = 4;
+      const e = ctx.createGain(), now = ctx.currentTime, amp = (state.levels.fire / 100) * (0.08 + Math.random() * 0.14);
+      e.gain.setValueAtTime(0.0001, now); e.gain.exponentialRampToValueAtTime(amp, now + 0.004); e.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+      s.connect(bp).connect(e).connect(masterGain); s.start(now); s.stop(now + 0.04);
+    }, 170);
+  }
+
+  function applyGains() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    masterGain.gain.setTargetAtTime((!playing || muted) ? 0 : (state.master / 100) * 0.85, now, 0.06);
+    TRACKS.forEach(t => { const v = (state.levels[t.id] || 0) / 100; trackNodes[t.id].gain.setTargetAtTime(v * v * 0.75, now, 0.08); });
+  }
+
+  function playBell() {
+    initAudio(); if (ctx.state === 'suspended') ctx.resume();
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, now + i * 0.08);
+      g.gain.exponentialRampToValueAtTime(0.14, now + i * 0.08 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.08 + 1.3);
+      o.connect(g).connect(ctx.destination); o.start(now + i * 0.08); o.stop(now + i * 0.08 + 1.35);
+    });
+  }
+
+  function togglePlay(forceOn = false) {
+    initAudio(); playing = forceOn ? true : !playing;
+    if (playing && ctx.state === 'suspended') ctx.resume();
+    applyGains();
+    $('playBtn').textContent = playing ? 'Pause Soundscape' : 'Start Soundscape';
+    $('playBtn').classList.toggle('playing', playing);
+    $('statusText').textContent = playing ? (muted ? 'Running (Muted)' : `Playing · ${activePreset || 'Custom Mix'}`) : 'Paused · Mix saved locally';
+  }
+
+  $('playBtn').onclick = () => togglePlay();
+  $('muteBtn').onclick = () => { muted = !muted; $('muteBtn').textContent = muted ? 'Unmute' : 'Mute'; applyGains(); };
+  $('masterVol').value = state.master; $('masterVal').textContent = `${state.master}%`;
+  $('masterVol').oninput = e => { state.master = Number(e.target.value); $('masterVal').textContent = `${state.master}%`; applyGains(); saveState(); };
+
+  const sliders = {};
+  TRACKS.forEach(t => {
+    const el = document.createElement('div'); el.className = 'track';
+    el.innerHTML = `<div class="track-top"><span>${t.name}</span><span class="track-val" id="val-${t.id}">${state.levels[t.id]}%</span></div><input type="range" min="0" max="100" value="${state.levels[t.id]}" id="rng-${t.id}"><span class="track-desc">${t.desc}</span>`;
+    $('trackGrid').appendChild(el);
+    const rng = el.querySelector('input'); rng.style.accentColor = t.color; sliders[t.id] = rng;
+    rng.oninput = e => { state.levels[t.id] = Number(e.target.value); $(`val-${t.id}`).textContent = `${state.levels[t.id]}%`; activePreset = ''; renderPresets(); applyGains(); saveState(); };
+  });
+
+  function renderPresets() {
+    $('presetBar').innerHTML = '';
+    Object.keys(PRESETS).forEach(name => {
+      const b = document.createElement('button'); b.className = 'pill' + (activePreset === name ? ' active' : ''); b.textContent = name;
+      b.onclick = () => {
+        activePreset = name;
+        Object.entries(PRESETS[name]).forEach(([id, v]) => { state.levels[id] = v; sliders[id].value = v; $(`val-${id}`).textContent = `${v}%`; });
+        saveState(); renderPresets(); togglePlay(true);
+      };
+      $('presetBar').appendChild(b);
+    });
+  }
+  renderPresets();
+
+  let modeIdx = 0, isBreak = false, remaining = MODES[0].focus, timerId = null, doneCount = 0;
+  function renderTimer() {
+    $('clock').textContent = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
+    $('phaseBadge').textContent = isBreak ? 'Short Break' : 'Focus Session';
+    $('phaseBadge').classList.toggle('break', isBreak);
+    const total = isBreak ? MODES[modeIdx].rest : MODES[modeIdx].focus;
+    $('progressBar').style.width = `${((total - remaining) / total) * 100}%`;
+    $('sessionCount').textContent = `${doneCount} done`;
+  }
+  function renderModes() {
+    $('modeBar').innerHTML = '';
+    MODES.forEach((m, i) => {
+      const b = document.createElement('button'); b.className = 'pill' + (i === modeIdx ? ' active' : ''); b.textContent = m.label;
+      b.onclick = () => { modeIdx = i; isBreak = false; remaining = m.focus; clearInterval(timerId); timerId = null; $('timerToggle').textContent = 'Start Focus'; renderModes(); renderTimer(); };
+      $('modeBar').appendChild(b);
+    });
+  }
+  function toggleTimer() {
+    if (timerId) { clearInterval(timerId); timerId = null; $('timerToggle').textContent = 'Resume'; return; }
+    $('timerToggle').textContent = 'Pause';
+    timerId = setInterval(() => {
+      if (--remaining <= 0) { playBell(); if (!isBreak) doneCount++; isBreak = !isBreak; remaining = isBreak ? MODES[modeIdx].rest : MODES[modeIdx].focus; }
+      renderTimer();
+    }, 1000);
+  }
+  $('timerToggle').onclick = toggleTimer;
+  $('timerReset').onclick = () => { clearInterval(timerId); timerId = null; isBreak = false; remaining = MODES[modeIdx].focus; $('timerToggle').textContent = 'Start Focus'; renderTimer(); };
+  $('chimeTest').onclick = playBell;
+  renderModes(); renderTimer();
+
+  const canvas = $('viz'), g2d = canvas.getContext('2d'), freq = new Uint8Array(32); let phase = 0;
+  (function drawViz() {
+    requestAnimationFrame(drawViz); g2d.clearRect(0, 0, canvas.width, canvas.height); phase += 0.05;
+    if (analyser && playing && !muted) analyser.getByteFrequencyData(freq);
+    const bars = 28, gap = 6, w = (canvas.width - gap * (bars + 1)) / bars;
+    for (let i = 0; i < bars; i++) {
+      const live = (analyser && playing && !muted) ? freq[i % freq.length] / 255 : 0;
+      const h = Math.max(6, (playing && !muted ? live * 0.85 + 0.08 : 0.06 + 0.04 * Math.sin(phase + i * 0.35)) * (canvas.height - 16));
+      g2d.fillStyle = i % 3 === 0 ? '#f0a85b' : '#58a6ff'; g2d.globalAlpha = playing && !muted ? 0.88 : 0.35;
+      g2d.fillRect(gap + i * (w + gap), canvas.height - h - 8, w, h);
+    }
+    g2d.globalAlpha = 1;
+  })();
+
+  window.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    if (e.key === 'm' || e.key === 'M') $('muteBtn').click();
+    if (e.key === 't' || e.key === 'T') toggleTimer();
+  });
+})();
+</script>
+</body>
+</html>
